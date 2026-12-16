@@ -1,0 +1,16 @@
+updates
+
+16/12:
+1-- made env and testing model loading and stuff
+
+commands:
+python3 -m venv .venv
+to open: source .venv/bin/activate
+
+done once:
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu //cpu only files
+
+to verify isntallation: 
+python -c "import torch, torchvision; print(torch.__version__); print(torchvision.__version__)"
