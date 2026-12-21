@@ -12,10 +12,25 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from fastapi import UploadFile, File
+from inference import (
+    load_model,
+    preprocess_image,
+    run_inference,
+    filter_predictions,
+    draw_predictions,
+    encode_image
+)
+
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("dam-assessment-api")
 
 app = FastAPI(title="Dam Assessment API")
+
+@app.on_event("startup")
+def load_inference_model():
+    app.state.inference_model, app.state.inference_device = load_model()
+    logger.info("Inference model loaded successfully.")
 
 allowed_origins = [
     origin.strip()
@@ -159,3 +174,53 @@ async def get_assessments(token: dict = Depends(verify_token)):
     except SQLAlchemyError:
         logger.exception("Assessment retrieval failed")
         raise HTTPException(status_code=503, detail="Could not retrieve assessments. Please retry later.")
+
+
+@app.post("/api/predict")
+def predict_image(
+    file: UploadFile = File(...),
+    token: dict = Depends(verify_token)
+):
+    # Limit uploads to 10 MB.
+    image_bytes = file.file.read(10 * 1024 * 1024 + 1)
+
+    if len(image_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail="Image exceeds the 10 MB upload limit."
+        )
+
+    try:
+        # Preprocess image
+        image, image_tensor = preprocess_image(image_bytes)
+
+        # Run model
+        prediction = run_inference(
+            app.state.inference_model,
+            image_tensor,
+            app.state.inference_device
+        )
+
+        # Filter predictions
+        filtered = filter_predictions(prediction)
+
+        # Draw annotations
+        annotated_image, detections = draw_predictions(
+            image,
+            filtered
+        )
+
+        # Encode annotated image
+        encoded_image = encode_image(annotated_image)
+
+        return {
+            "status": "success",
+            "annotated_image": encoded_image,
+            "detections": detections
+        }
+
+    except (OSError, ValueError):
+        raise HTTPException(
+            status_code=400,
+            detail="Could not process the uploaded image."
+        )
