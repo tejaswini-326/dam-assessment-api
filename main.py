@@ -36,7 +36,7 @@ allowed_origins = [
     origin.strip()
     for origin in os.getenv(
         "CORS_ORIGINS",
-        "https://c-s-abhishek.github.io,http://localhost:3000,http://127.0.0.1:5500"
+        "https://c-s-abhishek.github.io,https://tejaswini-326.github.io,http://localhost:3000,http://127.0.0.1:5500"
     ).split(",")
     if origin.strip()
 ]
