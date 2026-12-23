@@ -6,6 +6,11 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 import pandas as pd
+
+from dotenv import load_dotenv
+load_dotenv()
+
+
 from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
