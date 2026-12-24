@@ -576,6 +576,52 @@
         </div>
     </div>
 
+    <!-- AI Inference Modal -->
+    <div id="aiModal" class="modal" onclick="closeAiModal(event)">
+        <div class="modal-content"
+            style="background:white; padding:25px; border-radius:12px; width:720px; max-width:92vw; max-height:90vh; overflow-y:auto; text-align:left; color:#2c3e50;">
+            <div
+                style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #f0f0f0; padding-bottom:10px; margin-bottom:10px;">
+                <div>
+                    <h3 style="margin:0; color:var(--primary);">AI Defect Detection</h3>
+                    <div id="aiContextLabel" style="font-size:13px; color:#7f8c8d; margin-top:4px;"></div>
+                </div>
+                <button class="btn btn-danger" style="padding:6px 12px; font-size:13px;"
+                    onclick="closeAiModal(true)">Close</button>
+            </div>
+
+            <div style="margin-bottom:10px;">
+                <input type="file" id="aiImageInput" accept="image/*" style="display:none"
+                    onchange="handleAiFileSelect(this)">
+                <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-primary"
+                        onclick="document.getElementById('aiImageInput').click()">Choose Photo</button>
+                    <button type="button" class="btn btn-success" id="aiRunBtn" onclick="runAiInference()" disabled>Run
+                        AI Detection</button>
+                </div>
+            </div>
+
+            <div id="aiStatus" style="font-size:14px; font-weight:bold; color:#7f8c8d; margin:5px 0;"></div>
+
+            <div id="aiPreviewWrap" style="display:none; text-align:center; margin:10px 0;">
+                <img id="aiPreviewImg" src=""
+                    style="max-width:100%; max-height:360px; border:1px solid #ddd; border-radius:8px;">
+            </div>
+
+            <div id="aiResultsBox" style="display:none; margin-top:10px;">
+                <h4 style="margin:0 0 8px 0; color:var(--secondary);">Detected Defects</h4>
+                <div id="aiDetectionsList"
+                    style="border:1px solid #eee; border-radius:6px; overflow:hidden; margin-bottom:15px;"></div>
+                <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-warning" onclick="applyAiResults(false)">Attach Annotated Photo
+                        Only</button>
+                    <button type="button" class="btn btn-success" onclick="applyAiResults(true)">Attach Photo & Apply to
+                        Matched Cards</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
         // ==========================================
         // CRASH RECOVERY
@@ -1310,6 +1356,195 @@
         }
         function closePreview(force) { if (force === true || event.target.id === 'imgModal') document.getElementById('imgModal').style.display = 'none'; }
 
+        // ==========================================
+        // AI INFERENCE INTEGRATION
+        // ==========================================
+        const API_BASE = 'https://dam-api-1ix3.onrender.com';
+
+        // Maps model CLASS_NAMES (inference.py) to possible defect names in index.html
+        const AI_CLASS_TO_DEFECTS = {
+            "crack": ["Cracks", "Vertical Cracks"],
+            "vegetation": ["Vegetation Growth"],
+            "spalling": ["Spalling"],
+            "discolouration": ["Efflorescence", "Fungus/Algae", "Leaching"],
+            "seepage": ["Seepage/Sweating", "Seepage", "Leakage"],
+            "unfilled joint": ["Mortar Deterioration", "Loosening of Blocks"]
+        };
+
+        let aiState = {
+            mode: null,       // 'struct' or 'system'
+            key1: null,       // segName or sysKey
+            key2: null,       // loc or compKey
+            file: null,
+            annotatedDataUrl: null,
+            detections: []
+        };
+
+        function openAiInference(mode, key1, key2) {
+            aiState = { mode, key1, key2, file: null, annotatedDataUrl: null, detections: [] };
+            document.getElementById('aiContextLabel').innerText = `${key1} • ${key2}`;
+            document.getElementById('aiImageInput').value = '';
+            document.getElementById('aiRunBtn').disabled = true;
+            document.getElementById('aiStatus').innerText = 'Select a photo (max 10 MB) to analyze.';
+            document.getElementById('aiStatus').style.color = '#7f8c8d';
+            document.getElementById('aiPreviewWrap').style.display = 'none';
+            document.getElementById('aiResultsBox').style.display = 'none';
+            document.getElementById('aiModal').style.display = 'flex';
+        }
+
+        function closeAiModal(force) {
+            if (force === true || (event && event.target && event.target.id === 'aiModal')) {
+                document.getElementById('aiModal').style.display = 'none';
+            }
+        }
+
+        function handleAiFileSelect(input) {
+            if (!input.files || !input.files[0]) return;
+            const file = input.files[0];
+
+            if (file.size > 10 * 1024 * 1024) {
+                document.getElementById('aiStatus').innerText = 'Image exceeds the 10 MB limit.';
+                document.getElementById('aiStatus').style.color = 'var(--danger)';
+                return;
+            }
+
+            aiState.file = file;
+            aiState.annotatedDataUrl = null;
+            aiState.detections = [];
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                document.getElementById('aiPreviewImg').src = e.target.result;
+                document.getElementById('aiPreviewWrap').style.display = 'block';
+                document.getElementById('aiResultsBox').style.display = 'none';
+                document.getElementById('aiRunBtn').disabled = false;
+                document.getElementById('aiStatus').innerText = 'Photo ready. Click "Run AI Detection".';
+                document.getElementById('aiStatus').style.color = 'var(--primary)';
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function runAiInference() {
+            if (!aiState.file) return;
+            const btn = document.getElementById('aiRunBtn');
+            const status = document.getElementById('aiStatus');
+            const token = localStorage.getItem('dam_app_token');
+
+            if (!token) {
+                status.innerText = 'Session missing. Please log in again.';
+                status.style.color = 'var(--danger)';
+                return;
+            }
+
+            btn.disabled = true;
+            btn.innerText = 'Analyzing...';
+            status.innerText = 'Running Mask R-CNN inference on server...';
+            status.style.color = 'var(--primary)';
+
+            const formData = new FormData();
+            formData.append('file', aiState.file);
+
+            try {
+                const res = await fetch(`${API_BASE}/api/predict`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${token}` },
+                    body: formData
+                });
+
+                const data = await res.json().catch(() => ({}));
+
+                if (!res.ok || data.status !== 'success') {
+                    status.innerText = data.detail || 'AI inference failed.';
+                    status.style.color = 'var(--danger)';
+                    return;
+                }
+
+                aiState.annotatedDataUrl = `data:image/png;base64,${data.annotated_image}`;
+                aiState.detections = Array.isArray(data.detections) ? data.detections : [];
+
+                document.getElementById('aiPreviewImg').src = aiState.annotatedDataUrl;
+                renderAiDetections(aiState.detections);
+                document.getElementById('aiResultsBox').style.display = 'block';
+
+                status.innerText = aiState.detections.length > 0
+                    ? `Done! Found ${aiState.detections.length} detection(s).`
+                    : 'Done! No defects detected above threshold.';
+                status.style.color = 'var(--success)';
+            } catch (e) {
+                status.innerText = 'Unable to reach the AI server. Check your connection and try again.';
+                status.style.color = 'var(--danger)';
+            } finally {
+                btn.disabled = false;
+                btn.innerText = 'Run AI Detection';
+            }
+        }
+
+        function renderAiDetections(detections) {
+            const list = document.getElementById('aiDetectionsList');
+            if (!detections.length) {
+                list.innerHTML = `<div style="padding:12px 15px; color:#7f8c8d;">No defects detected.</div>`;
+                return;
+            }
+
+            list.innerHTML = detections.map(d => {
+                const pct = (d.confidence * 100).toFixed(1);
+                return `
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 15px; border-bottom:1px solid #f0f0f0; font-size:14px;">
+                        <strong style="text-transform:capitalize;">${safe(d.defect_type)}</strong>
+                        <span class="severity-tag rank-2">${pct}% confidence</span>
+                    </div>`;
+            }).join('');
+        }
+
+        function getMatchedDefectKeys(detections) {
+            const { mode, key1, key2 } = aiState;
+            const availableDefects = mode === 'struct'
+                ? Object.keys((database[key2] && database[key2].defects) || {}).filter(d => database[key2].defects[d].enabled)
+                : Object.keys((systemsData[key1] && systemsData[key1].components[key2] && systemsData[key1].components[key2].defects) || {}).filter(d => systemsData[key1].components[key2].defects[d].enabled);
+
+            const matched = new Map();
+            detections.forEach(d => {
+                const candidates = AI_CLASS_TO_DEFECTS[d.defect_type] || [];
+                const hit = candidates.find(name => availableDefects.includes(name));
+                if (hit) {
+                    const key = mode === 'struct' ? getStructKey(key1, key2, hit) : getSysKey(key1, key2, hit);
+                    const prev = matched.get(key) || 0;
+                    if (d.confidence > prev) matched.set(key, d.confidence);
+                }
+            });
+            return matched;
+        }
+
+        function applyAiResults(bumpSeverity) {
+            if (!aiState.annotatedDataUrl) return;
+            const matched = getMatchedDefectKeys(aiState.detections);
+
+            if (matched.size === 0) {
+                alert('No detected defect types matched the enabled defects in this section.');
+                return;
+            }
+
+            matched.forEach((conf, key) => {
+                fileStore[key] = aiState.annotatedDataUrl;
+                if (bumpSeverity) {
+                    // Suggest a minimum rank based on confidence, without downgrading an existing higher rank
+                    const suggested = conf >= 0.75 ? 3 : 2;
+                    savedState[key] = Math.max(savedState[key] || 1, suggested);
+                }
+            });
+
+            autoSaveDraft();
+            closeAiModal(true);
+
+            // Re-render current screen so thumbnails and severity dropdowns update immediately
+            if (aiState.mode === 'struct') {
+                const idx = appState.segments.findIndex(s => s.name === aiState.key1);
+                renderSegmentScreen(idx >= 0 ? idx : Math.max(0, appState.currentStep - 1));
+            } else {
+                renderSystemScreen(aiState.key1);
+            }
+        }
+
         function handleFileSelect(input, key) {
             if (input.files && input.files[0]) {
                 const file = input.files[0]; const reader = new FileReader();
@@ -1485,9 +1720,9 @@
                 if (hasEnabledDefects) {
                     const h = parseFloat(seg.height) || 0; const vText = loc.includes("FOUNDATION") ? `0 - ${(h * 0.2).toFixed(1)}m` : (loc.includes("FACE") ? `${(h * 0.2).toFixed(1)} - ${(h * 0.9).toFixed(1)}m` : `${(h * 0.9).toFixed(1)} - ${h.toFixed(1)}m`);
                     html += `<div style="margin-bottom:30px;">
-    <div style="background:var(--secondary); color:white; padding:12px 15px; font-weight:700; border-radius:6px; margin-bottom:15px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+    <div style="background:var(--secondary); color:white; padding:12px 15px; font-weight:700; border-radius:6px; margin-bottom:15px; display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
         <div style="display:flex; flex-direction:column; gap:6px;">
-            <span style="font-size:15px;">${loc}</span>
+            <span style="font-size:15px; line-height:1;">${loc}</span>
             <span style="font-size:13px; font-weight:normal; color:#e2e8f0;">
                 ${vText} &nbsp;|&nbsp; Loc Wt:
                 <input type="number" style="width:55px; padding:4px; text-align:center; border-radius:4px; border:none; outline:none; color:#2c3e50;"
@@ -1497,9 +1732,9 @@
         </div>
 
         <button type="button" class="btn btn-primary"
-            style="padding:10px 28px; min-width:140px; font-size:14px;"
+            style="padding:5px 28px; min-width:140px; font-size:14px; line-height:1.2;"
             onclick="openAiInference('struct', '${seg.name}', '${loc}')">
-            Use AI
+            Use AI Inference
         </button>
     </div>
     <div class="defects-grid">`;
