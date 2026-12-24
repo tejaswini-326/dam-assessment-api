@@ -1485,20 +1485,23 @@
                 if (hasEnabledDefects) {
                     const h = parseFloat(seg.height) || 0; const vText = loc.includes("FOUNDATION") ? `0 - ${(h * 0.2).toFixed(1)}m` : (loc.includes("FACE") ? `${(h * 0.2).toFixed(1)} - ${(h * 0.9).toFixed(1)}m` : `${(h * 0.9).toFixed(1)} - ${h.toFixed(1)}m`);
                     html += `<div style="margin-bottom:30px;">
-    <div style="background:var(--secondary); color:white; padding:10px 15px; font-weight:700; border-radius:6px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-        <span>${loc}</span>
-        <span style="font-size:14px; font-weight:normal;">
-            ${vText} &nbsp;|&nbsp; Loc Wt:
-            <input type="number" style="width:50px; padding:4px; text-align:center; border-radius:4px; border:none; outline:none;"
-                value="${(database[loc].weight * 100).toFixed(1)}"
-                onchange="updateWeight('struct', '${loc}', null, this.value)"> %
-        </span>
+    <div style="background:var(--secondary); color:white; padding:12px 15px; font-weight:700; border-radius:6px; margin-bottom:15px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div style="display:flex; flex-direction:column; gap:6px;">
+            <span style="font-size:15px;">${loc}</span>
+            <span style="font-size:13px; font-weight:normal; color:#e2e8f0;">
+                ${vText} &nbsp;|&nbsp; Loc Wt:
+                <input type="number" style="width:55px; padding:4px; text-align:center; border-radius:4px; border:none; outline:none; color:#2c3e50;"
+                    value="${(database[loc].weight * 100).toFixed(1)}"
+                    onchange="updateWeight('struct', '${loc}', null, this.value)"> %
+            </span>
+        </div>
+
+        <button type="button" class="btn btn-primary"
+            style="padding:10px 28px; min-width:140px; font-size:14px;"
+            onclick="openAiInference('struct', '${seg.name}', '${loc}')">
+            Use AI
+        </button>
     </div>
-    <button type="button" class="btn btn-primary"
-        style="width:100%; padding:10px 15px; font-size:15px; margin-bottom:15px; box-sizing:border-box;"
-        onclick="openAiInference('struct', '${seg.name}', '${loc}')">
-        Use AI
-    </button>
     <div class="defects-grid">`;
                     Object.keys(database[loc].defects).forEach((def, dIdx) => {
                         if (database[loc].defects[def].enabled) {
